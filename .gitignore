@@ -1,0 +1,21 @@
+# 运行时数据库、咪咕会员凭证与缓存绝不提交到 Git 仓库
+data/*
+!data/.gitkeep
+output/*
+!output/.gitkeep
+
+*.db
+*.db-shm
+*.db-wal
+*.sqlite*
+
+# 环境变量与密钥
+.env
+.env.*
+!.env.example
+
+# Python 缓存与日志
+__pycache__/
+*.py[cod]
+*.log
+.DS_Store

@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IPTV-Hub · 自建直播源聚合测速与分发中心</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 左侧导航栏 -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon">📺</div>
+        <div>
+          <div class="brand-title">IPTV-Hub</div>
+          <div class="brand-sub">多源聚合 · 真实测速 · 双栈分发</div>
+        </div>
+      </div>
+
+      <nav class="nav-menu">
+        <button class="nav-item active" data-tab="dashboard">
+          <span class="nav-icon">📊</span>
+          <span>总览与订阅中心</span>
+        </button>
+        <button class="nav-item" data-tab="channels">
+          <span class="nav-icon">📡</span>
+          <span>频道工作台 & 试看</span>
+        </button>
+        <button class="nav-item" data-tab="migu">
+          <span class="nav-icon">👑</span>
+          <span>咪咕 VIP 融合专区</span>
+        </button>
+        <button class="nav-item" data-tab="sources">
+          <span class="nav-icon">🗂️</span>
+          <span>上游与自建源管理</span>
+        </button>
+        <button class="nav-item" data-tab="settings">
+          <span class="nav-icon">⚙️</span>
+          <span>双栈与台标/EPG策略</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sys-pill">
+          <span class="dot online"></span>
+          <span id="sidebarLanInfo">局域网服务运行中</span>
+        </div>
+        <div class="footer-tip">支持 Apple TV · TiviMate · TVBox · Kodi · VLC</div>
+      </div>
+    </aside>
+
+    <!-- 主内容区 -->
+    <main class="main-area">
+      <!-- 顶部操作栏 -->
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1 id="pageHeading">总览与订阅中心</h1>
+          <p id="pageSubheading">实时聚合开源与私有直播源，自动对齐高清台标与电子节目单</p>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn btn-secondary" onclick="triggerSyncSources()">🔄 同步源</button>
+          <button class="btn btn-secondary" onclick="openProbeModal()">🚀 深度测速</button>
+          <button class="btn btn-secondary" onclick="triggerSyncEpg()">📅 同步 EPG</button>
+          <button class="btn btn-primary" onclick="triggerFullPipeline()">⚡ 一键全流程更新</button>
+        </div>
+      </header>
+
+      <!-- 实时后台任务进度横幅 -->
+      <div id="taskBanner" class="task-banner hidden">
+        <div class="task-banner-top">
+          <div class="task-phase">
+            <span class="spinner"></span>
+            <span id="taskPhaseText">任务执行中...</span>
+          </div>
+          <div class="task-right">
+            <span id="taskStatsText" class="task-stats">0%</span>
+            <button class="btn btn-danger btn-xs" onclick="stopRunningTask()">停止任务</button>
+          </div>
+        </div>
+        <div class="progress-track">
+          <div id="taskProgressBar" class="progress-fill" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- TAB 1: 总览与订阅中心 -->
+      <section id="tab-dashboard" class="tab-panel active">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">已生成优选频道</div>
+            <div class="kpi-value" id="kpiExportedChannels">0</div>
+            <div class="kpi-meta">标准台覆盖 <strong id="kpiStdChannels">0</strong> · 候选流 <strong id="kpiTotalStreams">0</strong></div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">真实测速在线流</div>
+            <div class="kpi-value text-emerald" id="kpiOnlineStreams">0</div>
+            <div class="kpi-meta">
+              <span class="tag tag-gold">4K <b id="kpiRes4k">0</b></span>
+              <span class="tag tag-emerald">1080P <b id="kpiRes1080">0</b></span>
+              <span class="tag tag-blue">720P <b id="kpiRes720">0</b></span>
+            </div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">IPv6 / IPv4 双栈分布</div>
+            <div class="kpi-value"><span class="text-purple" id="kpiIpv6Online">0</span> <small class="muted">/</small> <span class="text-blue" id="kpiIpv4Online">0</span></div>
+            <div class="kpi-meta">IPv6 在线流 vs IPv4 在线流（总 IPv6 候选 <span id="kpiIpv6Total">0</span>）</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">EPG & 咪咕 VIP 融合</div>
+            <div class="kpi-value"><span id="kpiEpgChannels">0</span> <small class="muted">EPG</small></div>
+            <div class="kpi-meta">
+              <span id="kpiMiguBadge" class="tag tag-gold" style="cursor:pointer" onclick="switchTab('migu')">👑 咪咕未开启 (点击配置)</span>
+              <span id="kpiEpgTime"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 专属订阅链接卡片 -->
+        <div class="card sub-hero-card">
+          <div class="card-header">
+            <div>
+              <h2>🔗 你的专属局域网 / 服务器订阅地址</h2>
+              <p class="card-desc">直接复制到 Apple TV (APTV)、TiviMate、TVBox、影视仓、PotPlayer 或 VLC 即可自动加载台标与节目单</p>
+            </div>
+            <div class="host-switcher">
+              <label>订阅主机地址：</label>
+              <input type="text" id="subHostInput" class="input input-sm" placeholder="http://192.168.x.x:8765" oninput="refreshSubLinks()" />
+            </div>
+          </div>
+
+          <div class="sub-grid">
+            <div class="sub-item">
+              <div class="sub-badge-row">
+                <span class="badge badge-primary">推荐主力 M3U</span>
+                <span class="sub-title">全功能标准订阅 (含台标 & EPG)</span>
+              </div>
+              <div class="sub-url-box">
+                <code id="urlMainM3u"></code>
+                <button class="btn btn-xs btn-primary" onclick="copyTextById('urlMainM3u')">复制</button>
+              </div>
+            </div>
+
+            <div class="sub-item">
+              <div class="sub-badge-row">
+                <span class="badge badge-amber">TVBox / 壳子专用</span>
+                <span class="sub-title">国内电视盒子 TXT (#genre#) 格式</span>
+              </div>
+              <div class="sub-url-box">
+                <code id="urlMainTxt"></code>
+                <button class="btn btn-xs btn-primary" onclick="copyTextById('urlMainTxt')">复制</button>
+              </div>
+            </div>
+
+            <div class="sub-item">
+              <div class="sub-badge-row">
+                <span class="badge badge-purple">纯 IPv6 极速源</span>
+                <span class="sub-title">高码率低延迟 IPv6 专属订阅</span>
+              </div>
+              <div class="sub-url-box">
+                <code id="urlIpv6M3u"></code>
+                <button class="btn btn-xs btn-secondary" onclick="copyTextById('urlIpv6M3u')">复制</button>
+              </div>
+            </div>
+
+            <div class="sub-item">
+              <div class="sub-badge-row">
+                <span class="badge badge-blue">纯 IPv4 兼容源</span>
+                <span class="sub-title">无 IPv6 网络环境专用订阅</span>
+              </div>
+              <div class="sub-url-box">
+                <code id="urlIpv4M3u"></code>
+                <button class="btn btn-xs btn-secondary" onclick="copyTextById('urlIpv4M3u')">复制</button>
+              </div>
+            </div>
+
+            <div class="sub-item">
+              <div class="sub-badge-row">
+                <span class="badge badge-emerald">XMLTV 节目单</span>
+                <span class="sub-title">本地高速缓存 EPG 接口</span>
+              </div>
+              <div class="sub-url-box">
+                <code id="urlEpgXml"></code>
+                <button class="btn btn-xs btn-secondary" onclick="copyTextById('urlEpgXml')">复制</button>
+              </div>
+            </div>
+
+            <div class="sub-item">
+              <div class="sub-badge-row">
+                <span class="badge badge-outline">按需定制参数生成</span>
+                <select id="customSubIp" class="select select-xs" onchange="refreshSubLinks()">
+                  <option value="">跟随全局双栈策略</option>
+                  <option value="ipv6_first">IPv6 优先</option>
+                  <option value="ipv4_first">IPv4 优先</option>
+                  <option value="ipv6_only">仅 IPv6</option>
+                  <option value="ipv4_only">仅 IPv4</option>
+                </select>
+                <select id="customSubGroup" class="select select-xs" onchange="refreshSubLinks()">
+                  <option value="">全部分类</option>
+                  <option value="央视频道,卫视频道">仅看 央视+卫视</option>
+                  <option value="央视频道,卫视频道,地方频道">央视+卫视+地方台</option>
+                  <option value="央视频道">仅看 央视频道</option>
+                </select>
+                <select id="customSubRes" class="select select-xs" onchange="refreshSubLinks()">
+                  <option value="">不限分辨率</option>
+                  <option value="1080">仅 1080P 及以上</option>
+                  <option value="720">720P 及以上</option>
+                </select>
+              </div>
+              <div class="sub-url-box">
+                <code id="urlCustomSub"></code>
+                <button class="btn btn-xs btn-secondary" onclick="copyTextById('urlCustomSub')">复制</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="two-col-grid">
+          <div class="card">
+            <h3>📂 频道分类统计</h3>
+            <div id="categoryBreakdown" class="cat-stat-list"></div>
+          </div>
+          <div class="card">
+            <h3>🕒 最近运行日志</h3>
+            <div id="taskLogList" class="log-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: 频道工作台与在线试看 -->
+      <section id="tab-channels" class="tab-panel">
+        <div class="workbench-layout">
+          <div class="workbench-main">
+            <div class="card filter-card">
+              <div class="cat-pills" id="channelCatPills">
+                <button class="pill active" data-cat="all">全部频道</button>
+                <button class="pill" data-cat="央视频道">央视频道</button>
+                <button class="pill" data-cat="卫视频道">卫视频道</button>
+                <button class="pill" data-cat="体育赛事">体育赛事</button>
+                <button class="pill" data-cat="地方频道">地方频道</button>
+                <button class="pill" data-cat="数字频道">数字频道</button>
+                <button class="pill" data-cat="港澳台与国际">港澳台与国际</button>
+                <button class="pill" data-cat="其他频道">其他频道</button>
+              </div>
+
+              <div class="filter-controls">
+                <input type="text" id="chSearchInput" class="input" placeholder="搜索频道名 / 原始名 / URL..." oninput="debouncedLoadChannels()" />
+                <select id="chStatusSelect" class="select" onchange="loadChannels(1)">
+                  <option value="all">全部状态</option>
+                  <option value="online">✅ 已测在线</option>
+                  <option value="untested">⏳ 尚未测速</option>
+                  <option value="offline">❌ 失效/假源</option>
+                </select>
+                <select id="chIpSelect" class="select" onchange="loadChannels(1)">
+                  <option value="all">全部协议源</option>
+                  <option value="migu">👑 仅咪咕 VIP 源</option>
+                  <option value="ipv6">仅 IPv6</option>
+                  <option value="ipv4">仅 IPv4</option>
+                </select>
+                <select id="chResSelect" class="select" onchange="loadChannels(1)">
+                  <option value="all">全部分辨率</option>
+                  <option value="4k">4K 超高清</option>
+                  <option value="1080p">1080P 全高清</option>
+                  <option value="720p">720P 高清</option>
+                </select>
+                <label class="checkbox-inline">
+                  <input type="checkbox" id="chStdOnlyCheck" onchange="loadChannels(1)" />
+                  <span>仅标准字典台</span>
+                </label>
+                <button class="btn btn-xs btn-secondary" onclick="probeCurrentCategory()">⚡ 测速当前筛选分类</button>
+                <button class="btn btn-xs btn-danger-ghost" onclick="cleanupDeadStreams()">🧹 清理失效流</button>
+              </div>
+            </div>
+
+            <div id="channelListContainer" class="channel-list"></div>
+            <div id="channelPagination" class="pagination-bar"></div>
+          </div>
+
+          <!-- 右侧实时电视试看与节目单面版 -->
+          <aside class="player-dock">
+            <div class="card sticky-player-card">
+              <div class="player-header">
+                <div>
+                  <h3 id="playerChannelTitle">📺 网页实时试看器</h3>
+                  <div id="playerStreamMeta" class="player-meta">点击左侧任意频道或线路「试看」按钮开始播放</div>
+                </div>
+                <label class="checkbox-inline" title="开启后由后端代理解析 M3U8 并自动处理跨域与 IPv6 转发">
+                  <input type="checkbox" id="useProxyCheck" checked onchange="reloadCurrentPlayer()" />
+                  <span>跨域流代理</span>
+                </label>
+              </div>
+
+              <div class="video-wrap">
+                <video id="liveVideo" controls playsinline poster=""></video>
+              </div>
+
+              <div class="player-url-bar">
+                <input type="text" id="playerRawUrl" class="input input-xs" readonly placeholder="当前未加载直播流" />
+                <button class="btn btn-xs btn-secondary" onclick="copyInputVal('playerRawUrl')">复制直链</button>
+              </div>
+
+              <div class="epg-Mini-box">
+                <div class="epg-mini-title">📅 频道今日节目单 (EPG)</div>
+                <div id="playerEpgSchedule" class="epg-schedule-list">
+                  <div class="empty-hint">选择频道后展示电子节目单</div>
+                </div>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- TAB 2.5: 咪咕视频永久会员 (VIP) 部分采用融合专区 -->
+      <section id="tab-migu" class="tab-panel">
+        <form id="miguForm" class="settings-grid" onsubmit="saveAndSyncMigu(event)">
+          <div class="card">
+            <div class="card-header" style="margin-bottom:12px;">
+              <div>
+                <h3>👑 咪咕永久会员凭证与引擎配置</h3>
+                <p class="card-desc">内置按需懒加载鉴权、180秒签名缓存与批量测速自动豁免机制，严防账号风控</p>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label>启用咪咕视频源融合</label>
+                <select id="miguEnabled" class="select">
+                  <option value="true">✅ 开启融合（按右侧勾选范围部分采用）</option>
+                  <option value="false">⏸ 暂不启用</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>解析引擎模式</label>
+                <select id="miguMode" class="select" onchange="toggleMiguModeUI()">
+                  <option value="builtin">内置 Python 原生直连引擎（推荐：Mac 零依赖即用）</option>
+                  <option value="sidecar">联动开源 develop202/migu_video 容器服务</option>
+                </select>
+              </div>
+            </div>
+
+            <div id="miguBuiltinAuthBox">
+              <div class="form-group">
+                <label>快捷导入：粘贴浏览器 Cookie 中的 <code>UserInfo</code> 值（格式 <code>userId|userToken</code>）</label>
+                <div style="display:flex;gap:8px;">
+                  <input type="text" id="miguCookieRaw" class="input" placeholder="粘贴 UserInfo=123456...|abcdef... 后点击右侧自动拆分" />
+                  <button type="button" class="btn btn-secondary" style="white-space:nowrap" onclick="parseMiguCookieInput()">自动拆分</button>
+                </div>
+              </div>
+
+              <div class="form-row">
+                <div class="form-group">
+                  <label>咪咕 <code>userId</code></label>
+                  <input type="text" id="miguUserId" class="input" placeholder="你的咪咕账号 userId" />
+                </div>
+                <div class="form-group">
+                  <label>咪咕永久会员 <code>userToken</code></label>
+                  <input type="password" id="miguUserToken" class="input" placeholder="你的会员 userToken" />
+                </div>
+              </div>
+
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap;">
+                <label class="checkbox-inline">
+                  <input type="checkbox" onchange="document.getElementById('miguUserToken').type = this.checked ? 'text' : 'password'" />
+                  <span>显示 Token 明文</span>
+                </label>
+                <button type="button" class="btn btn-xs btn-secondary" onclick="verifyMiguVipNow(this)">🔍 验证会员凭证 & 实测解锁画质</button>
+              </div>
+              <div id="miguVerifyResult" class="migu-verify-box hidden"></div>
+            </div>
+
+            <div id="miguSidecarBox" class="form-group hidden">
+              <label>外部 <code>migu_video</code> 容器服务地址（如 Docker 端口 1234）</label>
+              <input type="url" id="miguSidecarUrl" class="input" placeholder="http://127.0.0.1:1234" />
+            </div>
+
+            <div class="migu-guide-box">
+              <strong>💡 如何获取 <code>userId</code> 与 <code>userToken</code>？</strong>
+              <ol>
+                <li>电脑浏览器打开 <code>https://www.miguvideo.com</code> 并登录你的咪咕视频永久会员账号。</li>
+                <li>按 <code>F12</code> 打开开发者工具 → 顶部切到 <strong>Application (应用)</strong> → 左侧展开 <strong>Cookies</strong> → 点击 <code>https://www.miguvideo.com</code>。</li>
+                <li>找到名称为 <strong><code>UserInfo</code></strong> 的项，复制它的值粘贴到上方「快捷导入」框点击「自动拆分」即可（竖线 <code>|</code> 前为 <code>userId</code>，后为 <code>userToken</code>）。</li>
+              </ol>
+              <div style="margin-top:6px;color:#fcd34d;">
+                🛡️ <strong>账号安全保护已开启</strong>：系统仅在你真正切台观看该频道时才按需请求一次鉴权，结果缓存 3 分钟，且并发测速自动跳过咪咕流，绝不刷接口触发风控。
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>🎯 「部分采用」精准范围与主备融合策略</h3>
+            <p class="card-desc" style="margin-bottom:12px;">只把最需要高画质/高稳定性的重点频道交给咪咕 VIP，其余频道由公开 IPv6/组播源承担</p>
+
+            <div class="form-group">
+              <label>咪咕 VIP 与公开源的融合角色</label>
+              <select id="miguRole" class="select">
+                <option value="vip_primary">👑 主力优先模式：下方选中频道由咪咕 VIP 排第 1 顺位秒开，公开源排第 2~4 条备选</option>
+                <option value="vip_backup">🛡️ 黄金兜底模式：日常优先走第 1 顺位公开高清源（零账号消耗），咪咕 VIP 固定排第 2 顺位随时切线兜底</option>
+                <option value="fill_missing">🧩 缺台补盲模式：仅当选中频道没有任何公开在线源时，才自动启用咪咕 VIP 填补空白</option>
+              </select>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label>请求最高画质档位（不支持的台自动平滑回退）</label>
+                <select id="miguRateType" class="select">
+                  <option value="9">4K 超高清 (rateType=9 · 需频道支持+VIP)</option>
+                  <option value="7">1080P 原画 50帧高码率 (rateType=7 · 强烈推荐)</option>
+                  <option value="4">1080P 蓝光高清 (rateType=4 · VIP)</option>
+                  <option value="3">720P 标准高清 (rateType=3 · 免登可用)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>播放器流分发方式</label>
+                <select id="miguStreamMode" class="select">
+                  <option value="redirect">302 重定向直连移动 CDN（推荐，零中转带宽损耗）</option>
+                  <option value="proxy">本机中转代理解析 M3U8（自动附加防盗链 Referer）</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label>勾选要部分采用咪咕 VIP 源的频道范围（可多选）</label>
+              <div class="scope-check-grid" id="miguScopesGrid">
+                <label class="scope-item"><input type="checkbox" value="cctv_core" /> <span><strong>央视核心精选</strong> (CCTV 1/2/3/4/5/5+/6/8/9/13/14/16/4K)</span></label>
+                <label class="scope-item"><input type="checkbox" value="sat_top" /> <span><strong>一线热门卫视</strong> (湖南/浙江/江苏/东方/北京/广东/深圳/山东/四川等)</span></label>
+                <label class="scope-item"><input type="checkbox" value="sports" /> <span><strong>体育与赛事直播</strong> (CCTV5/5+、地方体育及咪咕实时赛事)</span></label>
+                <label class="scope-item"><input type="checkbox" value="movies_doc" /> <span><strong>影视与纪实频道</strong> (CHC电影、剧场、纪录片台)</span></label>
+                <label class="scope-item"><input type="checkbox" value="cctv_all" /> <span>全部央视频道 (CCTV 1~17 全套)</span></label>
+                <label class="scope-item"><input type="checkbox" value="sat_all" /> <span>全部省级卫视</span></label>
+                <label class="scope-item"><input type="checkbox" value="whitelist_only" /> <span><strong>严格白名单模式</strong>（仅采用下方手动指定的频道名）</span></label>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label>自定义必选白名单频道（逗号分隔，精准点名使用咪咕源）</label>
+                <input type="text" id="miguWhitelist" class="input" placeholder="如：CCTV-5,CCTV-5+,CCTV-4K,湖南卫视" />
+              </div>
+              <div class="form-group">
+                <label>排除频道黑名单（强制不使用咪咕源）</label>
+                <input type="text" id="miguBlacklist" class="input" placeholder="可选，逗号分隔" />
+              </div>
+            </div>
+
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary">💾 保存咪咕策略并立即同步选中频道</button>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      <!-- TAB 3: 直播源管理 -->
+      <section id="tab-sources" class="tab-panel">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>🗂️ 上游开源订阅源 & 本地自定义源</h2>
+              <p class="card-desc">已内置 GitHub 高口碑自动维护源，你也可以添加远程 M3U/TXT 链接，或直接粘贴光猫组播/酒店源</p>
+            </div>
+            <div class="btn-group">
+              <button class="btn btn-secondary" onclick="openSourceModal('manual')">📝 粘贴自建/组播源</button>
+              <button class="btn btn-primary" onclick="openSourceModal('url')">➕ 添加远程订阅 URL</button>
+            </div>
+          </div>
+          <div id="sourcesTableWrap" class="sources-list"></div>
+        </div>
+      </section>
+
+      <!-- TAB 4: 系统与双栈策略设置 -->
+      <section id="tab-settings" class="tab-panel">
+        <form id="settingsForm" class="settings-grid" onsubmit="saveSettingsForm(event)">
+          <div class="card">
+            <h3>🌐 IPv4 / IPv6 双栈与优选策略</h3>
+            <div class="form-group">
+              <label>双栈协议优先级控制</label>
+              <select name="ip_preference" class="select">
+                <option value="ipv6_first">IPv6 优先（推荐：画质更高、延迟更低，无 IPv6 时自动回退 IPv4）</option>
+                <option value="ipv4_first">IPv4 优先（适合部分旧盒子或无 IPv6 局域网）</option>
+                <option value="ipv6_only">纯 IPv6 模式（仅保留与探测 IPv6 直播流）</option>
+                <option value="ipv4_only">纯 IPv4 模式（剔除所有 IPv6 直播流）</option>
+                <option value="auto">系统默认双栈自动调度</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>最低分辨率要求</label>
+                <select name="min_height" class="select">
+                  <option value="0">不限制（按分辨率从高到低自动排序）</option>
+                  <option value="576">576P 标清及以上</option>
+                  <option value="720">720P 高清及以上</option>
+                  <option value="1080">1080P 全高清及以上</option>
+                  <option value="2160">仅 4K 超高清</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>每频道最多保留备选线路数</label>
+                <input type="number" name="max_lines_per_channel" class="input" min="1" max="15" />
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>最大允许响应延迟 (ms)</label>
+                <input type="number" name="max_latency_ms" class="input" min="200" max="20000" />
+              </div>
+              <div class="form-group">
+                <label>最低下载速率门槛 (KB/s)</label>
+                <input type="number" name="min_speed_kbps" class="input" min="0" max="5000" />
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>严格仅输出已测速在线流</label>
+                <select name="strict_tested_only" class="select">
+                  <option value="false">否（自动剔除已知失效源，未测速源允许兜底）</option>
+                  <option value="true">是（仅导出测速状态为 Online 的流）</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>仅导出标准词典频道</label>
+                <select name="standard_channels_only" class="select">
+                  <option value="false">否（保留所有清洗后的频道）</option>
+                  <option value="true">是（仅保留标准央视/卫视/知名地方台，列表最整洁）</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>⚡ 深度测速引擎与常驻巡检</h3>
+            <div class="form-row">
+              <div class="form-group">
+                <label>异步并发测速协程数 (Mac/NAS 建议 16~32)</label>
+                <input type="number" name="concurrency" class="input" min="2" max="64" />
+              </div>
+              <div class="form-group">
+                <label>单流探测超时 (秒)</label>
+                <input type="number" step="0.5" name="probe_timeout_sec" class="input" min="2.5" max="20" />
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>自动识别并拦截静态挂机/版权循环片</label>
+                <select name="reject_static_loops" class="select">
+                  <option value="true">开启（拦截短时长 #EXT-X-ENDLIST 假在线流）</option>
+                  <option value="false">关闭</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>后台自动同步与重测周期 (小时，0 表示仅手动)</label>
+                <input type="number" name="auto_sync_hours" class="input" min="0" max="168" />
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>管理面板登录密码（默认用户名 <code>admin</code>，公网服务器强烈建议设置）</label>
+                <input type="password" name="admin_password" class="input" placeholder="留空免密；设置后访问后台需输入密码" />
+              </div>
+              <div class="form-group">
+                <label>订阅接口访问 Token（保护 /sub/live.m3u 防盗刷）</label>
+                <input type="text" name="sub_token" class="input" placeholder="留空免密；设置后订阅需带 ?token=xxx" />
+              </div>
+            </div>
+          </div>
+
+          <div class="card full-span">
+            <h3>🎨 高清台标模板、XMLTV EPG 与频道归一规则</h3>
+            <div class="form-row">
+              <div class="form-group">
+                <label>高清台标 URL 模板（支持 <code>{name}</code> 自动替换为标准台名）</label>
+                <input type="text" name="logo_template" class="input" placeholder="https://live.fanmingming.cn/tv/{name}.png" />
+              </div>
+              <div class="form-group">
+                <label>XMLTV EPG 节目单上游地址（多个地址用英文逗号分隔，支持 .xml 和 .xml.gz）</label>
+                <input type="text" name="epg_urls" class="input" placeholder="https://live.fanmingming.cn/e.xml" />
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>频道分类导出先后顺序（英文逗号分隔）</label>
+                <input type="text" name="group_order" class="input" />
+              </div>
+              <div class="form-group">
+                <label>垃圾频道 / 购物台过滤黑名单关键词（逗号分隔）</label>
+                <input type="text" name="blacklist_keywords" class="input" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label>自定义频道别名映射（每行一条，格式：<code>标准频道名=别名1,别名2</code>，保存后立即重算对齐）</label>
+              <textarea name="custom_aliases" class="textarea" rows="4" placeholder="例如：&#10;江苏城市=南京城市频道,JSCS&#10;广东体育=广体高清,GDTV体育"></textarea>
+            </div>
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary">💾 保存全局策略并立即刷新订阅文件</button>
+            </div>
+          </div>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <!-- 弹窗 1: 新增/编辑直播源 -->
+  <div id="sourceModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="sourceModalTitle">添加直播源</h3>
+        <button class="icon-btn" onclick="closeModal('sourceModal')">✕</button>
+      </div>
+      <form id="sourceForm" onsubmit="submitSourceForm(event)">
+        <input type="hidden" id="srcId" />
+        <div class="form-row">
+          <div class="form-group">
+            <label>源名称</label>
+            <input type="text" id="srcName" class="input" required placeholder="如：家庭电信组播源 / GitHub 精选源" />
+          </div>
+          <div class="form-group">
+            <label>源类型</label>
+            <select id="srcType" class="select" onchange="toggleSourceTypeFields()">
+              <option value="url">远程订阅链接 (M3U / TXT URL)</option>
+              <option value="manual">手动粘贴文本 (M3U / TXT / 组播列表)</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="srcUrlGroup" class="form-group">
+          <label>远程订阅 URL 地址</label>
+          <input type="url" id="srcUrl" class="input" placeholder="https://example.com/live.m3u" />
+        </div>
+
+        <div id="srcManualGroup" class="form-group hidden">
+          <div class="manual-toolbar">
+            <label>粘贴 M3U 或 TXT 内容</label>
+            <div class="udpxy-helper">
+              <input type="text" id="udpxyAddr" class="input input-xs" placeholder="UDPxy 地址 如 http://192.168.1.1:4022" />
+              <button type="button" class="btn btn-xs btn-secondary" onclick="convertMulticastToUdpxy()">组播 rtp:// 一键转 UDPxy</button>
+            </div>
+          </div>
+          <textarea id="srcContent" class="textarea code-area" rows="8" placeholder="# 支持标准 #EXTINF M3U 内容，或如下 TXT 格式：&#10;央视频道,#genre#&#10;CCTV-1,http://192.168.1.1:4022/rtp/239.77.0.1:5140"></textarea>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label>源优先级权重 (1~200，越大越优先)</label>
+            <input type="number" id="srcPriority" class="input" value="90" min="1" max="200" />
+          </div>
+          <div class="form-group">
+            <label>备注说明</label>
+            <input type="text" id="srcNote" class="input" placeholder="可选备注" />
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" onclick="closeModal('sourceModal')">取消</button>
+          <button type="submit" class="btn btn-primary">保存并同步解析</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 弹窗 2: 启动深度测速选项 -->
+  <div id="probeModal" class="modal-backdrop hidden">
+    <div class="modal-box modal-sm">
+      <div class="modal-header">
+        <h3>🚀 启动真实流深度测速</h3>
+        <button class="icon-btn" onclick="closeModal('probeModal')">✕</button>
+      </div>
+      <div class="form-group">
+        <label>选择测速范围</label>
+        <select id="probeScopeSelect" class="select">
+          <option value="standard">🌟 优先测速标准央视/卫视/地方台（推荐，速度最快）</option>
+          <option value="untested">⏳ 仅测速尚未检测的新增流</option>
+          <option value="online">🔄 复检当前已在线流（巡检健康度）</option>
+          <option value="all">🌐 全量测速所有候选流（耗时较长）</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>限定单次最大测速条数（0 表示不限）</label>
+        <input type="number" id="probeLimitInput" class="input" value="0" min="0" max="10000" />
+      </div>
+      <p class="hint-text">测速引擎将建立真实双栈连接，拉取媒体分片测量 TTFB 延迟、真实下载速率，并通过 H.264/HEVC SPS 码流解析真实分辨率、拦截挂机假源。</p>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" onclick="closeModal('probeModal')">取消</button>
+        <button type="button" class="btn btn-primary" onclick="confirmStartProbe()">立即开始测速</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="toast-container"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
