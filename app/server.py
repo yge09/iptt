@@ -198,8 +198,11 @@ def query_channels_workbench(params: Dict[str, str]) -> Dict[str, Any]:
             conn.close()
 
     channels_map: Dict[str, Dict[str, Any]] = {}
-    base_url = f"http://{detect_lan_ips()['lan_ipv4']}:{int(params.get('_port') or 8765)}"
-    sub_token = (settings.get("sub_token") or "").strip()
+    base_url = (
+        params.get("_base_url")
+        or f"http://{detect_lan_ips()['lan_ipv4']}:{int(params.get('_port') or 16888)}"
+    )
+    sub_token = (settings.get("sub_token") or os.environ.get("IPTV_SUB_TOKEN") or "").strip()
 
     for r in rows:
         d = dict(r)
@@ -366,8 +369,13 @@ class IPTVRequestHandler(BaseHTTPRequestHandler):
         return json.loads(body.decode("utf-8", errors="ignore"))
 
     def _base_url(self) -> str:
-        host = self.headers.get("Host") or f"127.0.0.1:{self.server.server_port}"
-        return f"http://{host}"
+        proto = (self.headers.get("X-Forwarded-Proto") or "http").split(",")[0].strip()
+        host = (
+            self.headers.get("X-Forwarded-Host")
+            or self.headers.get("Host")
+            or f"127.0.0.1:{self.server.server_port}"
+        ).split(",")[0].strip()
+        return f"{proto}://{host}"
 
     def _check_sub_token(self, qs: Dict[str, List[str]]) -> bool:
         settings = get_settings()
@@ -483,6 +491,7 @@ class IPTVRequestHandler(BaseHTTPRequestHandler):
 
         if path == "/api/channels":
             flat_qs["_port"] = str(self.server.server_port)
+            flat_qs["_base_url"] = self._base_url()
             self._send_json(query_channels_workbench(flat_qs))
             return
 
@@ -905,6 +914,6 @@ class IPTVRequestHandler(BaseHTTPRequestHandler):
             self._send_text(f"Stream proxy error: {exc}", status=502)
 
 
-def create_http_server(host: str = "0.0.0.0", port: int = 8765) -> ThreadingHTTPServer:
+def create_http_server(host: str = "0.0.0.0", port: int = 16888) -> ThreadingHTTPServer:
     ThreadingHTTPServer.allow_reuse_address = True
     return ThreadingHTTPServer((host, port), IPTVRequestHandler)

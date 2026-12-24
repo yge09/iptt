@@ -127,11 +127,16 @@ async function loadDashboard() {
       ? `EPG 更新 ${formatTimeAgo(data.epg.last_updated_at)}`
       : "EPG 待同步";
 
-    const lanHost = `http://${data.network.lan_ipv4}:${data.network.port}`;
-    document.getElementById("sidebarLanInfo").textContent = `${data.network.lan_ipv4}:${data.network.port}`;
+    const isLocalLoopback = ["127.0.0.1", "localhost", "::1"].includes(window.location.hostname);
+    const defaultHost = isLocalLoopback
+      ? `http://${data.network.lan_ipv4}:${data.network.port}`
+      : window.location.origin;
+    document.getElementById("sidebarLanInfo").textContent = isLocalLoopback
+      ? `${data.network.lan_ipv4}:${data.network.port}`
+      : window.location.host;
     const hostInput = document.getElementById("subHostInput");
     if (!hostInput.value) {
-      hostInput.value = lanHost;
+      hostInput.value = defaultHost;
     }
     refreshSubLinks();
 

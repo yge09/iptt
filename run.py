@@ -30,7 +30,7 @@ def _is_streams_empty() -> bool:
 def main() -> None:
     parser = argparse.ArgumentParser(description="IPTV-Hub 自建直播源聚合测速与可视化管理服务")
     parser.add_argument("--host", default=os.environ.get("IPTV_HOST", "0.0.0.0"), help="监听地址 (默认 0.0.0.0)")
-    parser.add_argument("--port", type=int, default=int(os.environ.get("IPTV_PORT", "8765")), help="监听端口 (默认 8765)")
+    parser.add_argument("--port", type=int, default=int(os.environ.get("IPTV_PORT", "16888")), help="监听端口 (默认 16888)")
     parser.add_argument("--no-boot-sync", action="store_true", help="首次启动空库时不自动拉取预设源")
     parser.add_argument(
         "--cli-once",
@@ -38,6 +38,7 @@ def main() -> None:
         help="单次命令行模式：执行同步源 + 同步 EPG + 标准台深度测速并输出至 output/ 后退出",
     )
     args = parser.parse_args()
+    os.environ["IPTV_PORT"] = str(args.port)
 
     init_db()
     write_static_outputs()

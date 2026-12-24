@@ -12,7 +12,7 @@ from app.db import _db_lock, get_conn, get_settings
 
 
 def _detect_default_base_url() -> str:
-    port = int(os.environ.get("IPTV_PORT", "8765"))
+    port = int(os.environ.get("IPTV_PORT", "16888"))
     lan_ip = "127.0.0.1"
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)

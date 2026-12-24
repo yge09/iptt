@@ -7,10 +7,10 @@ services:
     # 强烈建议取消下方 network_mode: host 注释以直接启用双栈测速（启用 host 后可注释掉 ports 段）：
     # network_mode: host
     ports:
-      - "${IPTV_PORT:-8765}:${IPTV_PORT:-8765}"
+      - "${IPTV_PORT:-16888}:${IPTV_PORT:-16888}"
     environment:
       - TZ=Asia/Shanghai
-      - IPTV_PORT=${IPTV_PORT:-8765}
+      - IPTV_PORT=${IPTV_PORT:-16888}
       - IPTV_ADMIN_USER=${IPTV_ADMIN_USER:-admin}
       - IPTV_ADMIN_PASSWORD=${IPTV_ADMIN_PASSWORD:-}
       - IPTV_SUB_TOKEN=${IPTV_SUB_TOKEN:-}
