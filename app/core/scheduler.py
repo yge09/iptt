@@ -24,7 +24,8 @@ def _fetch_text_with_fallback(url: str, timeout: float = 15.0) -> str:
 
     candidates = [url]
     if "raw.githubusercontent.com/" in url:
-        candidates.append(f"https://ghfast.top/{url}")
+        candidates.append(f"https://gh-proxy.com/{url}")
+        candidates.append(f"https://ghproxy.net/{url}")
         # 转换为 jsdelivr 格式作为二级备份
         tail = url.split("raw.githubusercontent.com/", 1)[1]
         parts = tail.split("/")
